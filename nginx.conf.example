@@ -1,0 +1,72 @@
+# Generated: 2026-03-14 15:00
+# 新闻站 Nginx 配置片段
+# 将此内容合并到 FastPanel 的 Nginx 自定义配置中
+#
+# 静态 HTML 优先原则：
+#   浏览器访问 /article/slug → Nginx 先找 /static/slug.html
+#   文件存在 → 直接返回（零 Node.js 开销）
+#   文件不存在 → 转发给 Next.js 动态渲染
+#
+# 文章发布时 /api/static-gen 会自动生成/更新对应的 .html 文件
+
+server {
+    listen 80;
+    listen 443 ssl;
+    server_name your-domain.com;
+
+    # SSL 由 FastPanel 管理，此处省略 ssl_certificate 配置
+
+    # 最大上传大小（图片上传）
+    client_max_body_size 20M;
+
+    # 根目录（Next.js public 目录）
+    root /var/www/your-domain.com/data/www/your-domain.com/public;
+
+    # ── 伪静态 HTML：文章页 ─────────────────────────────────────────
+    # 先尝试 public/static/[slug].html，再转发给 Next.js
+    location ~* ^/article/(.+)$ {
+        set $slug $1;
+
+        # 尝试静态文件
+        try_files /static/$slug.html @nextjs;
+    }
+
+    # ── 静态资源（Next.js _next/ 和 public/）─────────────────────────
+    location /_next/static/ {
+        alias /var/www/your-domain.com/data/www/your-domain.com/.next/static/;
+        expires 1y;
+        add_header Cache-Control "public, immutable";
+    }
+
+    location /uploads/ {
+        # 图片上传目录，直接伺服
+        expires 30d;
+        add_header Cache-Control "public";
+    }
+
+    # ── 兜底：转发给 Next.js ───────────────────────────────────────
+    location @nextjs {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection 'upgrade';
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_cache_bypass $http_upgrade;
+    }
+
+    # 默认 location：全部走 Next.js
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection 'upgrade';
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_cache_bypass $http_upgrade;
+    }
+}
